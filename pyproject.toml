@@ -5,6 +5,16 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "sar_course"
 version = "0.0.1"
+authors = [
+  { name="Фролов Илья Сергеевич", email="frolov.ilia@phystech.edu" },
+]
+description = "Библиотека для курса МФТИ 'Обработка данных РСА'"
+readme = "README.md"
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Operating System :: OS Independent",
+]
+license-files = ["LICENSE"]
 requires-python = ">=3.10"
 dependencies = [
     "numpy",
@@ -12,6 +22,10 @@ dependencies = [
     "matplotlib",
     "tqdm"
 ]
+
+[project.urls]
+Homepage = "https://github.com/IlyaFrolov/sar_course"
+Issues = "https://github.com/IlyaFrolov/sar_course/issues"
 
 [tool.setuptools.packages.find]
 where = ["."]
