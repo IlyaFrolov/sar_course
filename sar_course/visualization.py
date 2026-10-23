@@ -399,14 +399,17 @@ def draw_debug_data(
         names.append("1. после сжатия по дальности")
     if debug_data.after_azimuth_fft is not None:
         fig = draw_hologram(hologram=debug_data.after_azimuth_fft[:, col_1:col_2], only_mag=True)
+        fig.gca().set_ylabel("азимут (частота)")
         figures.append(fig)
         names.append("2. после перехода в Range-Dopler")
     if debug_data.after_src is not None:
         fig = draw_hologram(hologram=debug_data.after_src[:, col_1:col_2], only_mag=True)
+        fig.gca().set_ylabel("азимут (частота)")
         figures.append(fig)
         names.append("3. после SRC")
     if debug_data.after_rcmc is not None:
         fig = draw_hologram(hologram=debug_data.after_rcmc[:, col_1:col_2], only_mag=True)
+        fig.gca().set_ylabel("азимут (частота)")
         figures.append(fig)
         names.append("4. после RCMC")
     if save_folder:
