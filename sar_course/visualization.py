@@ -2,6 +2,7 @@ import math
 from typing import Optional
 import os
 
+from numpy.fft import fftshift
 import numpy as np
 import matplotlib.pyplot as plt
 
@@ -12,7 +13,7 @@ from .sar_model import (
     SarParameters,
     Reflector
 )
-from .processing import SynthesisDebugData
+from .processing import SynthesisDebugData, DopplerCentroidEstimation
 from .analysis import ResponseAnalysis, ResponseSlice, TheoreticalParameters
 
 
@@ -386,30 +387,113 @@ def draw_response_analysis(
     return fig
 
 
+def get_time_domain_extent(
+        params: SarParameters,
+        col_1: int,
+        col_2: int,
+        num_lines: int) -> list[float]:
+    return [
+        (params.min_range_delay + col_1 / params.samp_rate) * params.speed_of_light / 2,
+        (params.min_range_delay + col_2 / params.samp_rate) * params.speed_of_light / 2,
+        num_lines / params.prf,
+        0]
+
+
+def get_range_dopler_domain_extent(
+        params: SarParameters,
+        col_1: int,
+        col_2: int) -> list[float]:
+    return [
+        (params.min_range_delay + col_1 / params.samp_rate) * params.speed_of_light / 2,
+        (params.min_range_delay + col_2 / params.samp_rate) * params.speed_of_light / 2,
+        params.prf / 2,
+        -params.prf / 2]
+
+
+def draw_time_domain_matrix(
+        data: np.ndarray,
+        col_1: int = 0,
+        col_2: int = -1,
+        params: Optional[SarParameters] = None) -> plt.Figure:
+    fig, ax = plt.subplots(figsize=(6, 6))
+    col_2_ = col_2 if col_2 > 0 else col_2 + data.shape[1]
+    extent = get_time_domain_extent(
+        params=params, col_1=col_1, col_2=col_2_, num_lines=data.shape[0]
+    ) if params else None
+    ax.imshow(np.abs(data[:, col_1:col_2]), extent=extent)
+    if extent is not None:
+        ax.set_xlabel("дальность, м")
+        ax.set_ylabel("азимут\n(медленное время), c")
+    else:
+        ax.set_xlabel("дальность, отсчеты")
+        ax.set_ylabel("азимут\n(медленное время), отсчеты")
+    ax.set_aspect("auto")
+
+    return fig
+
+
+def draw_range_doppler_matrix(
+        data: np.ndarray,
+        col_1: int = 0,
+        col_2: int = -1,
+        params: Optional[SarParameters] = None) -> plt.Figure:
+    fig, ax = plt.subplots(figsize=(6, 6))
+    col_2_ = col_2 if col_2 > 0 else col_2 + data.shape[1]
+    extent = get_range_dopler_domain_extent(
+        params=params, col_1=col_1, col_2=col_2_
+    ) if params else None
+    ax.imshow(np.abs(fftshift(data[:, col_1:col_2], axes=(0,))), extent=extent)
+    if extent is not None:
+        ax.set_xlabel("дальность, м")
+        ax.set_ylabel("азимут (частота), Гц")
+    else:
+        ax.set_xlabel("дальность, отсчеты")
+        ax.set_ylabel("азимут (частота), отсчеты")
+
+    ax.set_aspect("auto")
+
+    return fig
+
+
 def draw_debug_data(
         debug_data: SynthesisDebugData,
         col_1: int = 0,
         col_2: int = -1,
-        save_folder: Optional[str] = None):
+        save_folder: Optional[str] = None,
+        params: Optional[SarParameters] = None):
     figures = list()
     names = list()
+
     if debug_data.after_range_compression is not None:
-        fig = draw_hologram(hologram=debug_data.after_range_compression[:, col_1:col_2], only_mag=True)
+        fig = draw_time_domain_matrix(
+            data=debug_data.after_range_compression,
+            col_1=col_1,
+            col_2=col_2,
+            params=params)
         figures.append(fig)
         names.append("1. после сжатия по дальности")
     if debug_data.after_azimuth_fft is not None:
-        fig = draw_hologram(hologram=debug_data.after_azimuth_fft[:, col_1:col_2], only_mag=True)
-        fig.gca().set_ylabel("азимут (частота)")
+        fig = draw_range_doppler_matrix(
+            data=debug_data.after_azimuth_fft,
+            col_1=col_1,
+            col_2=col_2,
+            params=params)
         figures.append(fig)
         names.append("2. после перехода в Range-Dopler")
     if debug_data.after_src is not None:
-        fig = draw_hologram(hologram=debug_data.after_src[:, col_1:col_2], only_mag=True)
-        fig.gca().set_ylabel("азимут (частота)")
+        fig = draw_range_doppler_matrix(
+            data=debug_data.after_src,
+            col_1=col_1,
+            col_2=col_2,
+            params=params)
         figures.append(fig)
         names.append("3. после SRC")
     if debug_data.after_rcmc is not None:
-        fig = draw_hologram(hologram=debug_data.after_rcmc[:, col_1:col_2], only_mag=True)
-        fig.gca().set_ylabel("азимут (частота)")
+        fig = draw_range_doppler_matrix(
+            data=debug_data.after_rcmc,
+            col_1=col_1,
+            col_2=col_2,
+            params=params)
         figures.append(fig)
         names.append("4. после RCMC")
     if save_folder:
@@ -419,3 +503,60 @@ def draw_debug_data(
         fig.tight_layout()
         if save_folder:
             fig.savefig(os.path.join(save_folder, f"{name}.png"), dpi=600)
+
+
+def draw_doppler_centroid_estimations(
+        estimations: list[DopplerCentroidEstimation],
+        close_figures: bool = False,
+        save_folder: Optional[str] = None):
+    figures = list()
+
+    def moving_average(x, w):
+        return np.convolve(x, np.ones(w), 'valid') / w
+
+    for i, estimation in enumerate(estimations):
+        fa = estimation.azimuth_frequency
+        f_dc = estimation.doppler_centroid
+        averaged_power = estimation.averaged_power
+        averaged_power_smoothed = moving_average(averaged_power, 20)
+        approximation = estimation.approximation
+        averaged_power_db = 10 * np.log10(averaged_power)
+        approximation_db = 10 * np.log10(approximation)
+
+        averaged_power_db_smoothed = 10 * np.log10(averaged_power_smoothed)
+
+        fig = plt.figure(figsize=(8, 6))
+        ax = fig.add_subplot()
+        mean_level_db = np.median(averaged_power_db_smoothed)
+        max_level_db = np.max(averaged_power_db_smoothed)
+        min_level_db = np.min(averaged_power_db_smoothed)
+
+        p = ax.plot(fa, averaged_power_db)
+
+        ax.plot(
+            fa, 
+            approximation_db, 
+            "--", 
+            color="black",
+            label=f"аппроксимация (f_dc = {f_dc:0.1f})")
+        ax.plot([f_dc, f_dc], [min_level_db, max_level_db], color="red", linestyle="--")
+        # ax.plot([fa[0], fa[-1]], [main_lobe_level_db, main_lobe_level_db], color="red", linestyle="--")
+        # ax.plot([f_grid[0], f_grid[-1]], [noise_level_db, noise_level_db], color="red", linestyle="--")
+        ax.set_xlabel("Частота, Гц")
+        ax.set_ylabel("дБ")
+        ax.set_ylim([min_level_db - 0.1, max(max_level_db, np.max(approximation_db)) + 0.1])
+        ax.grid()
+        ax.legend()
+        ax.set_title(f"Усредненный квадрат амплитуды спектра\nстолбцов (блок ({i})): f_dc = {f_dc:0.1f} Гц")
+        fig.tight_layout()
+
+        figures.append(fig)
+
+    if save_folder is not None:
+        output_folder = os.path.join(save_folder, "dc_estimations")
+        os.makedirs(output_folder, exist_ok=True)
+        fig.savefig(os.path.join(output_folder, f"{i}.png"), dpi=300)
+
+    if close_figures:
+        for fig in figures:
+            plt.close(fig)
