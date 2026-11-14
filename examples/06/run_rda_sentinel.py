@@ -1,3 +1,5 @@
+import os
+
 import numpy as np
 import matplotlib.pyplot as plt
 import matplotlib
@@ -26,6 +28,7 @@ from sar_course.analysis import (
 
 if __name__ == "__main__":
     matplotlib.rc("font", size=14)
+    script_folder = os.path.dirname(os.path.abspath(__file__))
     # модель зондирующего импульса
     # (параметры импульса - из метаданных продукта Sentinel)
     pulse = LfmPulseModel(duration=45.451248822135946e-6, bandwidth=87.60176825036591e6)
@@ -45,14 +48,15 @@ if __name__ == "__main__":
         peak_radiated_power=4e3)
     # фрагмент голограммы Sentinel
     # (выбраны строки с 23750 по 27250, столбцы с 7000 по 14000)
-    hologram = np.load("../data/06__23750-27250_7000-14000__s1a-s1-raw-s-vv-20180728t014205-20180728t014237-022988-027eb4.npy")
+    hologram = np.load(os.path.join(script_folder, "../data/06__23750-27250_7000-14000__s1a-s1-raw-s-vv-20180728t014205-20180728t014237-022988-027eb4.npy"))
     m, n = hologram.shape
 
     # параметры обработки
     # (вычисляются из геометрии съемки. Алгоритм расчета пока не рассматривается)
     proc_params = ProcessingParameters(
         effective_velocity=7195.0,
-        azimuth_filter_bandwidth=1392.0)
+        azimuth_filter_bandwidth=1392.0,
+        doppler_centroid=0.0)
     # запуск RDA
     rli, debug_data = rda(
         hologram=hologram,
@@ -82,7 +86,7 @@ if __name__ == "__main__":
     # для сохранения и последующего отображения
     # промежуточных шагов - раскомментировать "debug_opt=SynthesisDebugOptions()"
     # при вызове rda(...)
-    draw_debug_data(debug_data=debug_data)
+    draw_debug_data(debug_data=debug_data, params=params)
 
     # отображение результатов анализа для каждого отклика
     for resp in resp_analysis:
