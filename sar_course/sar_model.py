@@ -26,12 +26,18 @@ class PulseModel(abc.ABC):
 
 class LfmPulseModel(PulseModel):
     """Модель ЛЧМ-импульса"""
-    def __init__(self, duration: float, bandwidth: float):
+
+    positive: bool 
+
+    def __init__(self, duration: float, bandwidth: float, positive: bool = True):
         super().__init__(duration=duration, bandwidth=bandwidth)
+        self.positive = positive
 
     def calculate_samples(self, t: np.ndarray) -> np.ndarray:
         # производная частота по времени (ramp-rate)
         kr = self.bandwidth / self.duration
+        if not self.positive:
+            kr = -kr
         # длительность импульса
         tp = self.duration
         # массив для отсчетов сигнала
