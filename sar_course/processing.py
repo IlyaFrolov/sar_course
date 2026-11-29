@@ -1,12 +1,29 @@
 import math
+import os
 from dataclasses import dataclass
 from typing import Optional
+from numbers import Number
 
+import matplotlib.pyplot as plt
+from jedi.inference.star_args import process_params
 from tqdm import tqdm
 import numpy as np
-from scipy.fft import fft, ifft
+from scipy.fft import fft, ifft, fftshift
+from scipy.interpolate import interp1d
 
 from .sar_model import SarParameters, PulseModel
+
+
+@dataclass
+class DopplerCentroidTable:
+    """Таблица со значениями центральной частоты Доплера для разных дальностей"""
+    # задержки (быстрое время), которые соответствуют значениям [с]
+    # (массив из N элементов)
+    range_delays: list[float]
+    # значения центральной частоты Доплера [Гц]
+    # (массив из N элементов)
+    doppler_centroid: list[float]
+
 
 
 @dataclass
@@ -16,6 +33,11 @@ class ProcessingParameters:
     effective_velocity: float
     # ширина фильтра по азимуту [Гц]
     azimuth_filter_bandwidth: float
+    # центральная частота Доплера или
+    # таблица со значениями центральной частоты Доплера
+    # по умолчанию - None. В этом случае при синтезе предполагается,
+    # что частота Доплера - нулевая
+    doppler_centroid: Optional[float | DopplerCentroidTable] = None
 
 
 @dataclass
@@ -53,6 +75,21 @@ class SynthesisDebugData:
     after_src: Optional[np.ndarray] = None
     # голограмма после коррекции миграции дальности (RCMC)
     after_rcmc: Optional[np.ndarray] = None
+
+
+@dataclass
+class DopplerCentroidEstimation:
+    # результат оценки [Гц]
+    doppler_centroid: float
+    # оценка отношения сигнал-шум [дБ]
+    snr: float
+    # значения частоты по азимуту [Гц]
+    azimuth_frequency: np.ndarray
+    # усредненная спектральная плотность мощности
+    averaged_power: np.ndarray
+    # аппроксимация спектральная плотность мощности,
+    # по которой вычислено положение максимума
+    approximation: Optional[np.ndarray]
 
 
 def range_compression(
@@ -96,6 +133,117 @@ def range_compression(
     # (то есть в частотной области по азимуту)
 
     return hologram_rc
+
+
+def estimate_doppler_centroid(
+        hologram_rc: np.ndarray, 
+        sar_params: SarParameters,
+        num_blocks: int = 1) -> tuple[float | DopplerCentroidTable, list[DopplerCentroidEstimation]]:
+    """Функция для оценки центральной частоты Доплера по голограмме.
+       Предполагается, что голограмма сжата по дальности
+
+    TODO: сейчас реализовано только разделение на блоки по дальности. 
+          Нужно добавить также разделение на блоки по азимуту
+
+    :param hologram_rc: голограмма или блок голограммы
+    :param sar_params: параметры РСА
+    :param num_blocks: кол-во блоков по дальности (оценка выполняется в каждом блоке отдельно)
+    :return: 2 объекта:
+             - центральная частота Доплера (если num_blocks = 1) 
+               или таблица с оценками (если num_blocks > 1)
+             - подробные результаты оценки для каждого блока (для визуализации и отладки)
+    """
+    num_lines, num_cols = hologram_rc.shape
+    block_size = math.floor(num_cols / num_blocks)
+
+    table = DopplerCentroidTable(
+        range_delays=list(),
+        doppler_centroid=list()
+    )
+    estimations = list()
+
+    # частота дискретизации по дальности
+    fs = sar_params.samp_rate
+    # частота повторения импульсов
+    prf = sar_params.prf
+    # задержка для первого отсчета в строке (для первого столбца)
+    tau_min = sar_params.min_range_delay
+
+    for block_i in tqdm(range(num_blocks), desc="оценка центральной частоты Доплера"):
+        # значения частоты после FFT по азимуту и FFTSHIFT
+        fa = (np.arange(0, num_lines, 1) / num_lines - 0.5) * prf
+        # выбор блока голограммы по дальности
+        j1 = block_i * block_size
+        j2 = j1 + block_size
+        # задержка для центра блока (Zero-Doppler delay)
+        tau = tau_min + 0.5 * (j1 + j2) / fs
+        hologram_block = hologram_rc[:, j1:j2]
+        # вычисление спектра по азимуту и усреднение (по мощности) 
+        mean_spectrum = np.zeros(shape=(num_lines,), dtype=np.float32)
+        for col_i in range(hologram_block.shape[1]):
+            mean_spectrum += np.abs(fft(hologram_block[:, col_i], axis=0)) ** 2
+        mean_spectrum /= num_cols
+
+        # если спектральная плотность мощности нулевая, то пропускаем оценку
+        # и устанавливаем значение по умолчанию 0 Гц
+        if np.max(mean_spectrum) == 0.0:
+            table.range_delays[block_i] = tau
+            table.doppler_centroid[block_i] = 0.0
+            estimations.append(
+                DopplerCentroidEstimation(
+                    doppler_centroid=0.0, 
+                    snr=0.0, 
+                    azimuth_frequency=fa, 
+                    averaged_power=mean_spectrum,
+                    approximation=None
+                )
+            )
+            continue
+
+        # ниже реализован алгоритм поиска максимума
+        # описание алгоритма приведено в книге: 
+        # Cumming, I. G., & Wong, F. H. (2005). Digital processing of synthetic aperture radar data: algorithms and implementation
+        #
+        # Идея алгоритма - аппроксимировать спектр функцией вида "cos(f)" и найти положение максимума аппроксимации
+
+        mean_spectrum[0] = 0.0
+        mean_spectrum /= np.max(mean_spectrum)
+        mean_spectrum = fftshift(mean_spectrum)
+
+        spec = fft(mean_spectrum) / num_lines
+        harmonic_0 = spec[0]
+        harmonic_1 = spec[1]
+        angle = np.angle(np.conj(harmonic_1))
+
+        phi = angle - np.pi
+        if phi < -np.pi:
+            phi += 2 * np.pi
+
+        f_dc = prf * phi / (2 * np.pi)
+        f_dc_idx = np.abs(fa - f_dc).argmin()
+        main_lobe_level = np.mean(
+            mean_spectrum[max(f_dc_idx - 10, 0):min(f_dc_idx + 10, mean_spectrum.size)]
+        )
+        main_lobe_level_db = 10 * np.log10(main_lobe_level)
+        noise_level = np.median(mean_spectrum)
+        noise_level_db = 10 * np.log10(noise_level)
+
+        snr_db = main_lobe_level_db - noise_level_db
+        approximation = np.real(harmonic_0) * np.cos(2 * np.pi * (fa - f_dc) / prf) + np.abs(harmonic_0)
+
+        table.range_delays.append(tau)
+        table.doppler_centroid.append(f_dc)
+        estimations.append(
+            DopplerCentroidEstimation(
+                doppler_centroid=f_dc,
+                azimuth_frequency=fa,
+                snr=snr_db,
+                averaged_power=mean_spectrum,
+                approximation=approximation
+            )
+        )
+
+    return table, estimations
 
 
 def build_sinc_kernels(
@@ -143,8 +291,8 @@ def build_sinc_kernels(
 def sinc_interpolation(
         signal: np.ndarray,
         indexes: np.ndarray,
-        kernel_size: int = 33):
-    """Sunc-интерполяция сигнала
+        sinc_kernels: np.ndarray):
+    """Sinc-интерполяция сигнала
     На вход задается сигнал signal (количество отсчетов равно n).
     Данный сигнал задан на сетке:
     i = (0, 1, 2, ..., n-1)
@@ -157,16 +305,14 @@ def sinc_interpolation(
 
     :param signal: отсчеты сигнала, shape = (n,), dtype = np.complex64
     :param indexes: узлы, в которых нужно вычислить значения сигнала
-    :param kernel_size: размер ядер при интерполяции
+    :param sinc_kernels: Ядра для интерполяцииразмер ядер при интерполяции
                         Чем больше длина ядра, тем точнее процесс интерполяции
     :return: отсчеты сигнала для заданных узлов, shape = (n,), dtype = np.complex64
     """
-    kernels_step = 0.01
     signal_size = signal.size
-    # формирование ядер для интерполяции
-    kernels = build_sinc_kernels(kernel_size=kernel_size, kernels_step=kernels_step)
+    kernels_step = 1 / (sinc_kernels.shape[0] - 1)
     # длина ядер
-    kernel_length = kernels.shape[1]
+    kernel_length = sinc_kernels.shape[1]
     # половина от длины ядер
     kernel_semi_length = kernel_length // 2
     # массив для отсчетов сигнала после интерполяции
@@ -180,7 +326,7 @@ def sinc_interpolation(
     # для каждого узла суммируем вклад от ближайших слева и справа отсчетов
     for i in range(indexes.size):
         # отсчеты ядра
-        kernel = kernels[kernel_i[i]]
+        kernel = sinc_kernels[kernel_i[i], :]
         # целая компонента узла - номер ближайшего отсчета в исходном сигнале
         x = X[i]
         # если узел расположен близко к краю сигнала, то не интерполируем, оставляя нулевое значение
@@ -192,27 +338,86 @@ def sinc_interpolation(
     return result
 
 
+def calculate_azimuth_frequency(f_dc: float, prf: float, line: int, m: int) -> float:
+    """Вычисление значения частоты (по азимуту), которая соответствует строке голограммы
+       после перехода в область Range-Doppler (после преобразования Фурье по азимуту)
+    :param f_dc: центральная частота Доплера [Гц]
+    :param prf: частота повторения импульсов [Гц]
+    :param line: номер строки голограммы
+    :param m: количество строк в голограмме
+    :return: значение частоты [Гц]
+    """
+    f_az = prf * (line / m + np.round(f_dc / prf))
+    f_az = f_az - prf * np.round((f_az - f_dc) / prf)
+    return f_az
+
+
+def interpolate_doppler_centroid_for_all_ranges(
+        doppler_centroid: Optional[float | DopplerCentroidTable],
+        sar_params: SarParameters,
+        num_cols: int) -> np.ndarray:
+    # частота дискретизации по дальности
+    fs = sar_params.samp_rate
+    # скорость света
+    c = sar_params.speed_of_light
+    # задержка для первого отсчета в строке (для первого столбца)
+    tau_min = sar_params.min_range_delay
+    # номера столбцов
+    columns = np.arange(0, num_cols, 1)
+    # задержка для столбцов (Zero-Doppler delay)
+    tau = tau_min + columns / fs
+    # минимальная дальность (Zero-Doppler Range) для столбцов
+    r0 = tau * c / 2
+
+    if doppler_centroid is None:
+        # если центральная частота Доплера не задана, то
+        # считаем, что она равна нулю
+        f_dc = np.zeros(shape=tau.shape, dtype=np.float32)
+    elif isinstance(doppler_centroid, Number):
+        # если центральная частота Доплера задана в виде одного числа,
+        # то используем это число для всех дальностей
+        f_dc = np.full(shape=tau.shape, fill_value=doppler_centroid)
+    else:
+        # если есть таблица, то интерполируем по ней
+        f_dc_interp = interp1d(
+            x=doppler_centroid.range_delays,
+            y=doppler_centroid.doppler_centroid,
+            bounds_error=False,
+            fill_value=(
+                doppler_centroid.doppler_centroid[0],
+                doppler_centroid.doppler_centroid[-1],
+            )
+        )
+        f_dc = f_dc_interp(tau)
+    return f_dc
+
+
 def range_cell_migration_correction(
         hologram_rd: np.ndarray,
         sar_params: SarParameters,
-        effective_velocity: float) -> None:
-    """Коррекция миграции дальности.
-    Вычисления выполняются In-place
+        proc_params: ProcessingParameters) -> None:
+    """Коррекция миграции дальности. Вычисления выполняются In-place
     (результат перезаписывается в исходную голограмму hologram_rd)
 
     :param hologram_rd: голограмма после в области Range-Doppler (частотная область по азимуту)
     :param sar_params: параметры съемки
     :param effective_velocity: эффективная скорость
     """
+    # формирование ядер для интерполяции
+    sinc_kernels = build_sinc_kernels(kernel_size=17, kernels_step=0.01)
+
     num_lines, num_cols = hologram_rd.shape
     # частота повторения импульсов
     prf = sar_params.prf
     # длина волны несущей
     wavelength = sar_params.wavelength
-    # значения частоты, соответствующие каждой строке
-    # (отсчеты частоты после FFT по азимуту)
-    fa_grid = np.arange(0, num_lines, 1) / num_lines * prf
-    fa_grid[fa_grid >= prf / 2] -= prf
+    # эффективная скорость
+    effective_velocity = proc_params.effective_velocity
+    # вычисление центральной частоты Доплера для каждой дальности (для каждого столбца)
+    f_dc = interpolate_doppler_centroid_for_all_ranges(
+        doppler_centroid=proc_params.doppler_centroid,
+        sar_params=sar_params,
+        num_cols=num_cols)
     # значения задержки (Zero-Doppler Delay),
     # соответствующие каждому столбцу
     tau_grid = (
@@ -225,14 +430,18 @@ def range_cell_migration_correction(
     indexes = np.arange(0, num_cols, 1)
     # для каждой строки выполняется коррекция миграции
     for line_i in tqdm(range(num_lines), desc="коррекция миграции дальности"):
-        # значение азимутальной частоты для текущей строки
-        fa = fa_grid[line_i]
+        # значения азимутальной частоты для каждого столбца в текущей строке
+        # результат - массив длины num_cols
+        # !!!
+        #   таким образом, учитываем изменение центральной частоты Доплера от дальности,
+        #   так как для каждого столбца используется свое значение центральной частоты Доплера
+        fa = calculate_azimuth_frequency(f_dc=f_dc, prf=prf, line=line_i, m=num_lines)
         # вспомогательная величина
         v = (wavelength * fa / (2 * effective_velocity))**2
-        if v >= 1.0:
-            continue
+        if np.any(v >= 1.0):
+            raise RuntimeError(f"значение коэффициента v >= 1.0")
         # вычисление коэффициента D
-        D = math.sqrt(1.0 - v)
+        D = np.sqrt(1.0 - v)
         # вычисление миграции, которая соответствует каждой дальности
         rng_migration = R0 / D - R0
         # пересчет миграции дальности в смещение по быстрому времени
@@ -244,21 +453,21 @@ def range_cell_migration_correction(
         #      так что учитывается зависимость миграции от дальности
         hologram_rd[line_i, :] = sinc_interpolation(
             signal=hologram_rd[line_i, :],
-            indexes=indexes + index_shift)
+            indexes=indexes + index_shift,
+            sinc_kernels=sinc_kernels)
 
 
 def secondary_range_compression(
         hologram_rd: np.ndarray,
         sar_params: SarParameters,
-        effective_velocity: float,
+        proc_params: ProcessingParameters,
         workers: int = 1) -> None:
-    """Вторичное сжатие по дальности.
-    Вычисления выполняются In-place
+    """Вторичное сжатие по дальности. Вычисления выполняются In-place
     (результат перезаписывается в исходную голограмму hologram_rd)
 
     :param hologram_rd: голограмма в области Range-Doppler (частотная область по азимуту)
     :param sar_params: параметры съемки
-    :param effective_velocity: эффективная скорость
+    :param proc_params: параметры обработки
     :param workers: количество ядер, которое будет использоваться при вычислениях
     """
     m, n = hologram_rd.shape
@@ -269,22 +478,38 @@ def secondary_range_compression(
     # скорость света
     c = sar_params.speed_of_light
     # эффективная скорость
-    vr = effective_velocity
+    vr = proc_params.effective_velocity
     # частота несущей
     f0 = sar_params.carrier_freq
     # задержка для центра кадра
     ref_delay = sar_params.min_range_delay + 0.5 * n / fs
     # дальность для центра кадра
     ref_range = c * ref_delay / 2
+    # номера строк
+    lines = np.arange(0, m, 1)
 
     # значения частоты после, которые будут соответствовать каждому столбцу после
     # FFT по дальности
     fr = np.arange(0, n, 1) / n * fs
     fr[fr > fs / 2] -= fs
+
+    # вычисление центральной частоты Доплера для каждой дальности (для каждого столбца)
+    f_dc = interpolate_doppler_centroid_for_all_ranges(
+        doppler_centroid=proc_params.doppler_centroid,
+        sar_params=sar_params,
+        num_cols=n)
+
     # значения частоты, соответствующие каждой строке
-    # (отсчеты частоты после FFT по азимуту)
-    fa = np.arange(0, m, 1) / m * prf
-    fa[fa > prf / 2] -= prf
+    # TODO:
+    # Используется значение центральной частоты для центральной дальности.
+    # На практике для учета зависимости центральной частоты Доплера от дальности
+    # нужно каждую строку разделать на блоки и подставлять значение центральной частоты Доплера,
+    # соответствующее центру блока
+    fa = calculate_azimuth_frequency(
+        f_dc=f_dc[n // 2],
+        prf=prf,
+        line=lines,
+        m=m)
 
     # вторичное сжатие по дальности выполняется для каждой строки:
     # 1. FFT для строки
@@ -311,9 +536,9 @@ def azimuth_compression(
         hologram_rd: np.ndarray,
         proc_params: ProcessingParameters,
         sar_params: SarParameters) -> None:
-    """Сжатие по азимуту.
-    Вычисления выполняются In-place
+    """Сжатие по азимуту. Вычисления выполняются In-place
     (результат перезаписывается в исходную голограмму hologram_rd)
+
     :param hologram_rd: голограмма в области Range-Doppler (частотная область по азимуту)
     :param proc_params: параметры обработки
     :param sar_params: параметры съемки
@@ -331,25 +556,41 @@ def azimuth_compression(
     c = sar_params.speed_of_light
     # задержка для первого отсчета в строке (для первого столбца)
     tau_min = sar_params.min_range_delay
-    # значения частоты, соответствующие каждой строке
-    # (отсчеты частоты после FFT по азимуту)
-    fa = np.arange(0, m, 1) / m * prf
-    fa[fa > prf / 2] -= prf
+    # номера столбцов
+    columns = np.arange(0, n, 1)
+    # номера строк
+    lines = np.arange(0, m, 1)
+    # задержка для столбцов (Zero-Doppler delay)
+    tau = tau_min + columns / fs
+    # минимальная дальность (Zero-Doppler Range) для столбцов
+    r0 = tau * c / 2
+
+    # вычисление центральной частоты Доплера для каждой дальности (для каждого столбца)
+    f_dc = interpolate_doppler_centroid_for_all_ranges(
+        doppler_centroid=proc_params.doppler_centroid,
+        sar_params=sar_params,
+        num_cols=n)
+
     # каждый столбец умножается на фильтр
     for col_i in tqdm(range(n), desc="сжатие по азимуту"):
-        # задержка для текущего столбца (Zero-Doppler delay)
-        tau = tau_min + col_i / fs
-        # минимальная дальность (Zero-Doppler Range) для каждого столбца
-        r0 = tau * c / 2
+        # значения частоты, соответствующие каждой строке в текущем столбце
+        fa = calculate_azimuth_frequency(
+            f_dc=f_dc[col_i],
+            prf=prf,
+            line=lines,
+            m=m)
         # вспомогательная величина
         v = (lam * fa / (2 * vr))**2
         v = np.clip(v, a_min=None, a_max=1.0)
         # коэффициент D
         D = np.sqrt(1.0 - v)
         # фаза фильтра
-        phase = 2 * r0 * (D - 1.0) / lam
+        phase = 2 * r0[col_i] * (D - 1.0) / lam
         # отсчеты фильтра
         h_f = np.exp(2j * np.pi * phase)
+        # ограничиваем ширину фильтра:
+        # зануляем все отсчеты, которые лежат вне интервала частота [f_dc - Ba/2, f_dc + Ba/2]
+        h_f *= np.where(np.abs(fa - f_dc[col_i]) <= proc_params.azimuth_filter_bandwidth, 1, 0)
         # умножение столбца на фильтр
         hologram_rd[:, col_i] = hologram_rd[:, col_i] * h_f
 
@@ -400,7 +641,7 @@ def rda(
         secondary_range_compression(
             hologram_rd=hologram_rd,
             sar_params=sar_params,
-            effective_velocity=proc_params.effective_velocity,
+            proc_params=proc_params,
             workers=runtime_opt.num_workers)
         if debug_opt and debug_opt.save_after_src:
             debug_data.after_src = hologram_rd.copy()
@@ -410,7 +651,7 @@ def rda(
         range_cell_migration_correction(
             hologram_rd=hologram_rd,
             sar_params=sar_params,
-            effective_velocity=proc_params.effective_velocity)
+            proc_params=proc_params)
         if debug_opt and debug_opt.save_after_rcmc:
             debug_data.after_rcmc = hologram_rd.copy()
     # 5. сжатие по азимуту

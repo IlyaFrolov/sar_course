@@ -81,7 +81,7 @@ if __name__ == "__main__":
     # вычисяем ширину спектра по азимуту
     # (определяется шириной ДНА по азимуту)
     azimuth_bw = 2 * np.linalg.norm(motion.velocity) * math.radians(antenna.azimuth_width_deg) / params.wavelength
-
+    print(f"azimuth_bw = {azimuth_bw:0.2f}")
     assert azimuth_bw * 1.2 < params.prf, f"маленькая частота повторения: azimuth_bw ({azimuth_bw:0.1f}), prf ({params.prf:0.1f})"
     assert pulse.bandwidth * 1.2 < params.samp_rate, f"маленькая частота дискретизации: bandwidth ({pulse.bandwidth:0.1f}), samp_rate ({params.samp_rate:0.1f})"
 
@@ -122,7 +122,8 @@ if __name__ == "__main__":
     # параметры обработки
     proc_params = ProcessingParameters(
         effective_velocity=50.0,
-        azimuth_filter_bandwidth=azimuth_bw)
+        azimuth_filter_bandwidth=azimuth_bw,
+        doppler_centroid=0.0)
     # запускаем алгоритм RDA
     rli, debug_data = rda(
         hologram=hologram,
@@ -149,7 +150,7 @@ if __name__ == "__main__":
             speed_of_light=params.speed_of_light))
     # визуализация голограммы на различных этапах обработки
     # (выбрали столбцы с 400 по 415, чтобы посмотреть сигнал от цели в увеличенном масштабе)
-    draw_debug_data(debug_data=debug_data, col_1=400, col_2=415)
+    draw_debug_data(debug_data=debug_data, col_1=400, col_2=415, params=params)
     # визуализация РЛИ
     draw_rli(rli=rli, v_min=0, v_max=0.1)
     # отображение результатов анализа для каждого отклика
