@@ -124,10 +124,13 @@ if __name__ == "__main__":
     num_lines, num_cols = hologram.shape
 
     # параметры обработки
+    # (обрабатываем всю полосу и не учитываем центральную частоту Доплера)
     proc_params = ProcessingParameters(
         effective_velocity=50.0,
         azimuth_filter_bandwidth=params.prf,
         doppler_centroid=0)
+    # параметры обработки
+    # (обрабатываем только "полезную" полосу и учитываем центральную частоту Доплера)
     # proc_params = ProcessingParameters(
     #     effective_velocity=50.0,
     #     azimuth_filter_bandwidth=azimuth_bw,
