@@ -8,7 +8,7 @@
 
 project = 'sar_course'
 copyright = '2026, МФТИ'
-author = 'Фролов И.С.'
+author = 'Бабков Е.А., Фролов И.С.'
 
 # -- General configuration ---------------------------------------------------
 # https://www.sphinx-doc.org/en/master/usage/configuration.html#general-configuration
