@@ -238,7 +238,12 @@ def draw_dna(
         color=(0.1, 0.2, 0.5, 0.3))
 
 
-def draw_hologram(hologram: np.ndarray, only_mag: bool = False) -> plt.Figure:
+def draw_hologram(
+        hologram: np.ndarray,
+        only_mag: bool = False,
+        v_min: float = 0.0,
+        v_max: float = 1.0,
+        save_folder: Optional[str] = None) -> plt.Figure:
     funcs = (np.abs,) if only_mag else (np.abs, np.real, np.imag)
     fig, axs = plt.subplots(nrows=1, ncols=len(funcs), figsize=(6, 6) if only_mag else (18, 6))
     if only_mag:
@@ -248,7 +253,15 @@ def draw_hologram(hologram: np.ndarray, only_mag: bool = False) -> plt.Figure:
         "действительная часть отсчетов",
         "мнимая часть отсчетов")
     for ax, func, title in zip(axs, funcs, titles):
-        ax.imshow(func(hologram))
+        a = func(hologram)
+        if func == np.abs:
+            a_max = np.max(a)
+            vmin = v_min * a_max
+            vmax = v_max * a_max
+        else:
+            vmin = None
+            vmax = None
+        ax.imshow(a, vmin=vmin, vmax=vmax)
         ax.set_xlabel("дальность (быстрое время)")
         ax.set_ylabel("азимут\n(медленное время)")
         ax.set_title(title)
@@ -256,12 +269,17 @@ def draw_hologram(hologram: np.ndarray, only_mag: bool = False) -> plt.Figure:
     fig.suptitle("голограмма")
     fig.tight_layout()
 
+    if save_folder:
+        os.makedirs(save_folder, exist_ok=True)
+        fig.savefig(os.path.join(save_folder, "hologram.png"), dpi=300)
+
     return fig
 
 
 def draw_hologram_lines(
         lines: list[int],
-        hologram: np.ndarray) -> plt.Figure:
+        hologram: np.ndarray,
+        save_folder: Optional[str] = None) -> plt.Figure:
     num_lines, num_cols = hologram.shape
     fig, axs = plt.subplots(nrows=1, ncols=3, figsize=(12, 6))
 
@@ -278,6 +296,10 @@ def draw_hologram_lines(
 
     fig.suptitle("строки голограммы")
     fig.tight_layout()
+
+    if save_folder:
+        os.makedirs(save_folder, exist_ok=True)
+        fig.savefig(os.path.join(save_folder, "hologram_lines.png"), dpi=300)
 
     return fig
 
@@ -297,7 +319,7 @@ def draw_rli(
     ax.set_aspect('auto')
     fig.tight_layout()
     if save_folder:
-        fig.savefig(os.path.join(save_folder, "rli.png"), dpi=600)
+        fig.savefig(os.path.join(save_folder, "rli.png"), dpi=300)
 
     return fig
 
@@ -381,8 +403,18 @@ def draw_response_analysis(
 
     fig.tight_layout()
     if res.name and save_folder:
+        name = (
+            res.name
+            .replace(' ', '_')
+            .replace('=', '_')
+            .replace('(', '')
+            .replace(')', '')
+            .replace(',', '_')
+            .replace('__', '_')
+            .replace('__', '_')
+        )
         os.makedirs(save_folder, exist_ok=True)
-        fig.savefig(os.path.join(save_folder, f"{res.name}.png"), dpi=600)
+        fig.savefig(os.path.join(save_folder, f"{name}.png"), dpi=300)
 
     return fig
 
@@ -414,13 +446,17 @@ def draw_time_domain_matrix(
         data: np.ndarray,
         col_1: int = 0,
         col_2: int = -1,
+        v_min: float = 0.0,
+        v_max: float = 1.0,
         params: Optional[SarParameters] = None) -> plt.Figure:
     fig, ax = plt.subplots(figsize=(6, 6))
     col_2_ = col_2 if col_2 > 0 else col_2 + data.shape[1]
     extent = get_time_domain_extent(
         params=params, col_1=col_1, col_2=col_2_, num_lines=data.shape[0]
     ) if params else None
-    ax.imshow(np.abs(data[:, col_1:col_2]), extent=extent)
+    a = np.abs(data[:, col_1:col_2])
+    a_max = np.max(a)
+    ax.imshow(a, extent=extent, vmin=v_min * a_max, vmax=v_max * a_max)
     if extent is not None:
         ax.set_xlabel("дальность, м")
         ax.set_ylabel("азимут\n(медленное время), c")
@@ -436,13 +472,17 @@ def draw_range_doppler_matrix(
         data: np.ndarray,
         col_1: int = 0,
         col_2: int = -1,
+        v_min: float = 0.0,
+        v_max: float = 1.0,
         params: Optional[SarParameters] = None) -> plt.Figure:
     fig, ax = plt.subplots(figsize=(6, 6))
     col_2_ = col_2 if col_2 > 0 else col_2 + data.shape[1]
     extent = get_range_dopler_domain_extent(
         params=params, col_1=col_1, col_2=col_2_
     ) if params else None
-    ax.imshow(np.abs(fftshift(data[:, col_1:col_2], axes=(0,))), extent=extent)
+    a = np.abs(fftshift(data[:, col_1:col_2], axes=(0,)))
+    a_max = np.max(a)
+    ax.imshow(a, extent=extent, vmin=v_min * a_max, vmax=v_max * a_max)
     if extent is not None:
         ax.set_xlabel("дальность, м")
         ax.set_ylabel("азимут (частота), Гц")
@@ -459,16 +499,20 @@ def draw_debug_data(
         debug_data: SynthesisDebugData,
         col_1: int = 0,
         col_2: int = -1,
+        v_min: float = 0.0,
+        v_max: float = 1.0,
         save_folder: Optional[str] = None,
         params: Optional[SarParameters] = None):
     figures = list()
-    names = list()
+    names: list[str] = list()
 
     if debug_data.after_range_compression is not None:
         fig = draw_time_domain_matrix(
             data=debug_data.after_range_compression,
             col_1=col_1,
             col_2=col_2,
+            v_min=v_min,
+            v_max=v_max,
             params=params)
         figures.append(fig)
         names.append("1. после сжатия по дальности")
@@ -477,6 +521,8 @@ def draw_debug_data(
             data=debug_data.after_azimuth_fft,
             col_1=col_1,
             col_2=col_2,
+            v_min=v_min,
+            v_max=v_max,
             params=params)
         figures.append(fig)
         names.append("2. после перехода в Range-Dopler")
@@ -485,6 +531,8 @@ def draw_debug_data(
             data=debug_data.after_src,
             col_1=col_1,
             col_2=col_2,
+            v_min=v_min,
+            v_max=v_max,
             params=params)
         figures.append(fig)
         names.append("3. после SRC")
@@ -493,16 +541,34 @@ def draw_debug_data(
             data=debug_data.after_rcmc,
             col_1=col_1,
             col_2=col_2,
+            v_min=v_min,
+            v_max=v_max,
             params=params)
         figures.append(fig)
         names.append("4. после RCMC")
+    if debug_data.after_azimuth_compression is not None:
+        fig = draw_range_doppler_matrix(
+            data=debug_data.after_azimuth_compression,
+            col_1=col_1,
+            col_2=col_2,
+            v_min=v_min,
+            v_max=v_max,
+            params=params)
+        figures.append(fig)
+        names.append("5. после фильтра по азимуту")
     if save_folder:
         os.makedirs(save_folder, exist_ok=True)
     for fig, name in zip(figures, names):
+        file_name = (
+            name
+            .replace(" ", "_")
+            .replace(".", "_")
+            .replace("__", "_")
+        )
         fig.suptitle(name)
         fig.tight_layout()
         if save_folder:
-            fig.savefig(os.path.join(save_folder, f"{name}.png"), dpi=600)
+            fig.savefig(os.path.join(save_folder, f"{file_name}.png"), dpi=300)
 
 
 def draw_doppler_centroid_estimations(
@@ -555,7 +621,8 @@ def draw_doppler_centroid_estimations(
     if save_folder is not None:
         output_folder = os.path.join(save_folder, "dc_estimations")
         os.makedirs(output_folder, exist_ok=True)
-        fig.savefig(os.path.join(output_folder, f"{i}.png"), dpi=300)
+        for i, fig in enumerate(figures):
+            fig.savefig(os.path.join(output_folder, f"{i}.png"), dpi=300)
 
     if close_figures:
         for fig in figures:
