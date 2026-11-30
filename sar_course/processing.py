@@ -1,11 +1,8 @@
 import math
-import os
 from dataclasses import dataclass
 from typing import Optional
 from numbers import Number
 
-import matplotlib.pyplot as plt
-from jedi.inference.star_args import process_params
 from tqdm import tqdm
 import numpy as np
 from scipy.fft import fft, ifft, fftshift
@@ -17,11 +14,11 @@ from .sar_model import SarParameters, PulseModel
 @dataclass
 class DopplerCentroidTable:
     """Таблица со значениями центральной частоты Доплера для разных дальностей"""
-    # задержки (быстрое время), которые соответствуют значениям [с]
-    # (массив из N элементов)
+    #: задержки (быстрое время), которые соответствуют значениям [с]
+    #: (массив из N элементов)
     range_delays: list[float]
-    # значения центральной частоты Доплера [Гц]
-    # (массив из N элементов)
+    #: значения центральной частоты Доплера [Гц]
+    #: (массив из N элементов)
     doppler_centroid: list[float]
 
 
@@ -29,66 +26,71 @@ class DopplerCentroidTable:
 @dataclass
 class ProcessingParameters:
     """Параметры для синтеза РЛИ"""
-    # эффективная скорость РСА [м/с]
+
+    #: эффективная скорость РСА [м/с]
     effective_velocity: float
-    # ширина фильтра по азимуту [Гц]
+    #: ширина фильтра по азимуту [Гц]
     azimuth_filter_bandwidth: float
-    # центральная частота Доплера или
-    # таблица со значениями центральной частоты Доплера
-    # по умолчанию - None. В этом случае при синтезе предполагается,
-    # что частота Доплера - нулевая
+    #: центральная частота Доплера или
+    #: таблица со значениями центральной частоты Доплера
+    #: по умолчанию - None. В этом случае при синтезе предполагается,
+    #: что частота Доплера - нулевая
     doppler_centroid: Optional[float | DopplerCentroidTable] = None
 
 
 @dataclass
 class SynthesisDebugOptions:
     """Параметры для настройки сохранения промежуточных шагов синтеза РЛИ"""
-    # флаг для сохранения голограммы после сжатия по дальности
+    #: флаг для сохранения голограммы после сжатия по дальности
     save_after_range_compression: bool = True
-    # флаг для сохранения голограммы после перехода в Range-Doppler
+    #: флаг для сохранения голограммы после перехода в Range-Doppler
     save_after_azimuth_fft: bool = True
-    # флаг для сохранения голограммы после вторичного сжатия по дальности (SRC)
+    #: флаг для сохранения голограммы после вторичного сжатия по дальности (SRC)
     save_after_src: bool = True
-    # флаг для сохранения голограммы после коррекции миграции дальности (RCMC)
+    #: флаг для сохранения голограммы после коррекции миграции дальности (RCMC)
     save_after_rcmc: bool = True
+    #: флаг для сохранения голограммы после применения фильтра по азимуту (сжатие по азимуту)
+    save_after_azimuth_compression: bool = True
 
 
 @dataclass
 class SynthesisRuntimeOptions:
     """Параметры работы алгоритма синтеза РЛИ"""
-    # количество используемых ядер / потоков
+    #: количество используемых ядер / потоков
     num_workers: int = 4
-    # флаг для отключения вторичного сжатия по дальности (SRC)
+    #: флаг для отключения вторичного сжатия по дальности (SRC)
     skip_src: bool = False
-    # флаг для отключения коррекции миграции дальности (RCMC)
+    #: флаг для отключения коррекции миграции дальности (RCMC)
     skip_rcmc: bool = False
 
 
 @dataclass
 class SynthesisDebugData:
     """Структура, в которую сохраняется голограмма на промежуточных этапах обработки"""
-    # голограмма после сжатия по дальности
+    #: голограмма после сжатия по дальности
     after_range_compression: Optional[np.ndarray] = None
-    # голограмма после перехода в Range-Doppler
+    #: голограмма после перехода в Range-Doppler
     after_azimuth_fft: Optional[np.ndarray] = None
-    # голограмма после вторичного сжатия по дальности (SRC)
+    #: голограмма после вторичного сжатия по дальности (SRC)
     after_src: Optional[np.ndarray] = None
-    # голограмма после коррекции миграции дальности (RCMC)
+    #: голограмма после коррекции миграции дальности (RCMC)
     after_rcmc: Optional[np.ndarray] = None
+    #: голограмма после применения фильтра по азимуту (сжатие по азимуту)
+    after_azimuth_compression: Optional[np.ndarray] = None
 
 
 @dataclass
 class DopplerCentroidEstimation:
-    # результат оценки [Гц]
+    #: результат оценки [Гц]
     doppler_centroid: float
-    # оценка отношения сигнал-шум [дБ]
+    #: оценка отношения сигнал-шум [дБ]
     snr: float
-    # значения частоты по азимуту [Гц]
+    #: значения частоты по азимуту [Гц]
     azimuth_frequency: np.ndarray
-    # усредненная спектральная плотность мощности
+    #: усредненная спектральная плотность мощности
     averaged_power: np.ndarray
-    # аппроксимация спектральная плотность мощности,
-    # по которой вычислено положение максимума
+    #: аппроксимация спектральная плотность мощности,
+    #: по которой вычислено положение максимума
     approximation: Optional[np.ndarray]
 
 
@@ -96,6 +98,7 @@ def range_compression(
         hologram: np.ndarray,
         reference_signal: np.ndarray) -> np.ndarray:
     """Сжатие по дальности
+
     :param hologram: матрица голограммы, dtype = np.complex64
     :param reference_signal: отсчеты зондирующего импульса
     :return: матрица голограммы после сжатия по дальности в области Range-Doppler,
@@ -341,6 +344,7 @@ def sinc_interpolation(
 def calculate_azimuth_frequency(f_dc: float, prf: float, line: int, m: int) -> float:
     """Вычисление значения частоты (по азимуту), которая соответствует строке голограммы
        после перехода в область Range-Doppler (после преобразования Фурье по азимуту)
+
     :param f_dc: центральная частота Доплера [Гц]
     :param prf: частота повторения импульсов [Гц]
     :param line: номер строки голограммы
@@ -356,6 +360,14 @@ def interpolate_doppler_centroid_for_all_ranges(
         doppler_centroid: Optional[float | DopplerCentroidTable],
         sar_params: SarParameters,
         num_cols: int) -> np.ndarray:
+    """Вычисление центральной частоты Доплера для каждого столбца.
+    Если на вход задана оценка в виде таблицы, то выполняется интерполяция. 
+
+    :param doppler_centroid: оценка центральной частоты Доплера (константа или таблица)
+    :param sar_params: параметры съемки
+    :param num_cols: количество столбцов в голограмме
+    :return: значения центральной частоты Доплера для каждого столбца
+    """
     # частота дискретизации по дальности
     fs = sar_params.samp_rate
     # скорость света
@@ -603,6 +615,7 @@ def rda(
         runtime_opt: Optional[SynthesisRuntimeOptions] = None,
         debug_opt: Optional[SynthesisDebugOptions] = None) -> tuple[np.ndarray, SynthesisDebugData]:
     """алгоритм RDA (упрощенная версия, для строго бокового обзора)
+
     :param hologram: голограмма, shape = (m, n), dtype = np.complex64
     :param pulse: модель зондирующего импульса
     :param sar_params: параметры съемки
@@ -659,7 +672,8 @@ def rda(
         hologram_rd=hologram_rd,
         proc_params=proc_params,
         sar_params=sar_params)
-
+    if debug_opt and debug_opt.save_after_azimuth_compression:
+        debug_data.after_azimuth_compression = hologram_rd.copy()
     # 6. переход из Range-Dopler в Range-Time
     #    (IFFT по азимуту)
     ifft(x=hologram_rd, axis=0, overwrite_x=True, workers=runtime_opt.num_workers)

@@ -207,28 +207,25 @@ class SimpleAttitudeModel(AttitudeModel):
 
 @dataclass
 class SarParameters:
-    #
+    #: длительность зондирующего импульса [с]
     pulse_duration: float
-    #
+    #: ширина спектра зондирующего импульса [Гц]
     pulse_bandwidth: float
-    # задержка строба приема [с]
-    # (Sampling Window Start Time)
+    #: задержка строба приема [с] (Sampling Window Start Time)
     swst: float
-    # длительность строба приема [с]
-    # (Sampling Window Length)
+    #: длительность строба приема [с] (Sampling Window Length)
     swl: float
-    # период повторения импульсов [с]
-    # (Pulse Repetition Interval)
+    #: период повторения импульсов [с] (Pulse Repetition Interval)
     pri: float
-    # частота дискретизации АЦП [Гц]
+    #: частота дискретизации АЦП [Гц]
     samp_rate: float
-    # частота несущей [Гц]
+    #: частота несущей [Гц]
     carrier_freq: float
-    # импульсная излучаемая мощность [Вт]
+    #: импульсная излучаемая мощность [Вт]
     peak_radiated_power: float
-    # скорость света [м/с]
+    #: скорость света [м/с]
     speed_of_light: float = 2.99792458e8
-    #
+    #: ранг (количество периодов между излучением сигнала и приемом отраженного сигнала)
     rank: int = 0
 
     @property
@@ -265,10 +262,10 @@ class SarModel:
             self,
             t_start: float,
             t_end: float,
-            scene: list[Reflector]) -> np.ndarray:
-        """Вычисляет сигнал, получаемый на выходе РСА
-           в одном цикле излучения и приема
-           (вычисляет отсчеты одной строки голограммы)
+            scene: list[Reflector]
+    ) -> np.ndarray:
+        """Формирует модельную голограмму
+
         :param t_start: время начала съемки
         :param t_end: время конца съемки
         :param scene: сцена (набор отражателей)
@@ -348,6 +345,14 @@ def generate_scene(
         params: SarParameters,
         motion: MotionModel,
         num_points: int) -> list[Reflector]:
+    """Вспомогательная функция для генерации точек сцены.
+    Расставляет точки равномерно в полосе захвата вдоль линии по дальности
+
+    :param params: параметры модели РСА
+    :param motion: модель движения
+    :param num_points: количество точек
+    :return: набор точек (отражателей)
+    """
     r, v = motion.calculate_state(t=0.0)
     h = r[2]
     r_near = params.swst * params.speed_of_light / 2

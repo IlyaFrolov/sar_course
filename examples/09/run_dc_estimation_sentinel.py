@@ -21,8 +21,8 @@ from sar_course.processing import (
 
 if __name__ == "__main__":
     matplotlib.rc("font", size=14)
-    script_folder = os.path.dirname(os.path.abspath(__file__))
-    save_folder = os.path.join(script_folder, "results", "sentinel")
+    current_folder = os.path.dirname(os.path.abspath(__file__))
+    save_folder = os.path.join(current_folder, "results", "sentinel")
     os.makedirs(save_folder, exist_ok=True)
     # модель зондирующего импульса
     # (параметры импульса - из метаданных продукта Sentinel)
@@ -43,7 +43,7 @@ if __name__ == "__main__":
         peak_radiated_power=4e3)
     # фрагмент голограммы Sentinel
     # (выбраны строки с 23750 по 27250, столбцы с 7000 по 14000)
-    hologram = np.load(os.path.join(script_folder, "../data/06__23750-27250_7000-14000__s1a-s1-raw-s-vv-20180728t014205-20180728t014237-022988-027eb4.npy"))
+    hologram = np.load(os.path.join(current_folder, "../data/06__23750-27250_7000-14000__s1a-s1-raw-s-vv-20180728t014205-20180728t014237-022988-027eb4.npy"))
     m, n = hologram.shape
 
     # быстрое время для строки
@@ -57,7 +57,8 @@ if __name__ == "__main__":
 
     table, estimations = estimate_doppler_centroid(
         hologram_rc=hologram_rc,
-        sar_params=params)
+        sar_params=params,
+        num_blocks=1)
 
     draw_doppler_centroid_estimations(estimations=estimations, save_folder=save_folder)
 
@@ -69,6 +70,6 @@ if __name__ == "__main__":
     # debug_data = SynthesisDebugData(
     #     after_range_compression=hologram_rc,
     #     after_azimuth_fft=hologram_rd)
-    # draw_debug_data(debug_data=debug_data, save_folder=save_folder)
+    # draw_debug_data(debug_data=debug_data, params=params, v_max=0.1, save_folder=save_folder)
 
     plt.show()
