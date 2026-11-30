@@ -40,7 +40,7 @@ from sar_course.analysis import (
 
 if __name__ == "__main__":
     matplotlib.rc("font", size=14)
-    script_folder = os.path.dirname(os.path.abspath(__file__))
+    current_folder = os.path.dirname(os.path.abspath(__file__))
     # модель зондирующего импульса
     pulse = LfmPulseModel(duration=3e-6, bandwidth=120e6)
 
@@ -58,7 +58,7 @@ if __name__ == "__main__":
         squint_angle_deg=8.0,
         motion_model=motion)
 
-    folder = os.path.join(script_folder, "results", f"{attitude.squint_angle_deg:0.1f}".replace(".", "_"))
+    save_folder = os.path.join(current_folder, "results", f"{attitude.squint_angle_deg:0.1f}".replace(".", "_"))
 
     # модель диаграммы направленности антенны:
     # sinc, ширина по азимуту 8 градусов, по углу места 40 градусов,
@@ -151,11 +151,11 @@ if __name__ == "__main__":
 
     # визуализация голограммы на различных этапах обработки
     # (выбрали столбцы с 400 по 415, чтобы посмотреть сигнал от цели в увеличенном масштабе)
-    draw_debug_data(debug_data=debug_data, col_1=400, col_2=435, save_folder=folder, params=params)
+    draw_debug_data(debug_data=debug_data, col_1=400, col_2=435, save_folder=save_folder, params=params)
     # визуализация РЛИ
     draw_rli(rli=rli, v_min=0, v_max=0.1)
     # отображение результатов анализа для каждого отклика
     for resp in resp_analysis:
-        draw_response_analysis(res=resp, theor=theor_params, save_folder=folder)
+        draw_response_analysis(res=resp, theor=theor_params, save_folder=save_folder)
 
     plt.show()

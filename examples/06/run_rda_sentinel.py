@@ -9,6 +9,7 @@ from sar_course.sar_model import (
     SarParameters)
 
 from sar_course.visualization import (
+    draw_hologram,
     draw_rli,
     draw_response_analysis,
     draw_debug_data)
@@ -28,7 +29,9 @@ from sar_course.analysis import (
 
 if __name__ == "__main__":
     matplotlib.rc("font", size=14)
-    script_folder = os.path.dirname(os.path.abspath(__file__))
+    current_folder = os.path.dirname(os.path.abspath(__file__))
+    save_folder = os.path.join(current_folder, "results", "sentinel")
+    os.makedirs(save_folder, exist_ok=True)
     # модель зондирующего импульса
     # (параметры импульса - из метаданных продукта Sentinel)
     pulse = LfmPulseModel(duration=45.451248822135946e-6, bandwidth=87.60176825036591e6)
@@ -48,7 +51,7 @@ if __name__ == "__main__":
         peak_radiated_power=4e3)
     # фрагмент голограммы Sentinel
     # (выбраны строки с 23750 по 27250, столбцы с 7000 по 14000)
-    hologram = np.load(os.path.join(script_folder, "../data/06__23750-27250_7000-14000__s1a-s1-raw-s-vv-20180728t014205-20180728t014237-022988-027eb4.npy"))
+    hologram = np.load(os.path.join(current_folder, "../data/06__23750-27250_7000-14000__s1a-s1-raw-s-vv-20180728t014205-20180728t014237-022988-027eb4.npy"))
     m, n = hologram.shape
 
     # параметры обработки
@@ -64,7 +67,7 @@ if __name__ == "__main__":
         proc_params=proc_params,
         sar_params=params,
         runtime_opt=SynthesisRuntimeOptions(skip_src=False, skip_rcmc=False),
-        # debug_opt=SynthesisDebugOptions()
+        debug_opt=SynthesisDebugOptions()
     )
     # теоретические характеристики РЛИ
     theor_params = calculate_theoretical_parameters(
@@ -83,15 +86,18 @@ if __name__ == "__main__":
             samp_rate=params.samp_rate,
             speed_of_light=params.speed_of_light))
 
+    # визуализация голограммы
+    draw_hologram(hologram=hologram, v_max=0.5, save_folder=save_folder)
+
     # для сохранения и последующего отображения
     # промежуточных шагов - раскомментировать "debug_opt=SynthesisDebugOptions()"
     # при вызове rda(...)
-    draw_debug_data(debug_data=debug_data, params=params)
+    draw_debug_data(debug_data=debug_data, params=params, v_max=0.1, save_folder=save_folder)
 
     # отображение результатов анализа для каждого отклика
     for resp in resp_analysis:
-        draw_response_analysis(res=resp, theor=theor_params)
+        draw_response_analysis(res=resp, theor=theor_params, save_folder=save_folder)
     # отображение РЛИ
-    draw_rli(rli=rli, v_min=0.0, v_max=0.005)
+    draw_rli(rli=rli, v_min=0.0, v_max=0.005, save_folder=save_folder)
 
     plt.show()

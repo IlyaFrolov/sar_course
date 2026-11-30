@@ -1,4 +1,5 @@
 import math
+import os
 
 import numpy as np
 import matplotlib.pyplot as plt
@@ -26,8 +27,6 @@ from sar_course.visualization import (
     draw_debug_data)
 
 from sar_course.processing import (
-    range_compression,
-    azimuth_compression,
     ProcessingParameters,
     rda,
     SynthesisRuntimeOptions,
@@ -42,6 +41,10 @@ from sar_course.analysis import (
 
 if __name__ == "__main__":
     matplotlib.rc("font", size=14)
+    current_folder = os.path.dirname(os.path.abspath(__file__))
+    save_folder = os.path.join(current_folder, "results", "model")
+    os.makedirs(save_folder, exist_ok=True)
+
     # модель зондирующего импульса
     pulse = LfmPulseModel(duration=3e-6, bandwidth=120e6)
 
@@ -95,10 +98,10 @@ if __name__ == "__main__":
         params=params
     )
 
-    # раскомментировать для визуализации импульса
+    # # раскомментировать для визуализации импульса
     # draw_pulse(pulse=pulse)
 
-    # раскомментировать для визуализации траектории, ориентации и ДНА
+    # # раскомментировать для визуализации траектории, ориентации и ДНА
     # fig = draw_motion_and_attitude(
     #     t=np.linspace(-5.0, 5.0, 5),
     #     attitude=attitude,
@@ -148,13 +151,17 @@ if __name__ == "__main__":
             prf=params.prf,
             samp_rate=params.samp_rate,
             speed_of_light=params.speed_of_light))
+    # визуализация голограммы
+    draw_hologram(hologram=hologram, save_folder=save_folder)
+    # визуализация центральной строки голограммы
+    draw_hologram_lines(lines=[num_lines // 2], hologram=hologram, save_folder=save_folder)
     # визуализация голограммы на различных этапах обработки
     # (выбрали столбцы с 400 по 415, чтобы посмотреть сигнал от цели в увеличенном масштабе)
-    draw_debug_data(debug_data=debug_data, col_1=400, col_2=415, params=params)
+    draw_debug_data(debug_data=debug_data, col_1=400, col_2=415, params=params, save_folder=save_folder)
     # визуализация РЛИ
-    draw_rli(rli=rli, v_min=0, v_max=0.1)
+    draw_rli(rli=rli, v_min=0, v_max=0.05, save_folder=save_folder)
     # отображение результатов анализа для каждого отклика
     for resp in resp_analysis:
-        draw_response_analysis(res=resp, theor=theor_params)
+        draw_response_analysis(res=resp, theor=theor_params, save_folder=save_folder)
 
     plt.show()

@@ -43,7 +43,9 @@ from sar_course.analysis import (
 
 if __name__ == "__main__":
     matplotlib.rc("font", size=14)
-    script_folder = os.path.dirname(os.path.abspath(__file__))
+    current_folder = os.path.dirname(os.path.abspath(__file__))
+    save_folder = os.path.join(current_folder, "results")
+    os.makedirs(save_folder, exist_ok=True)
     # модель зондирующего импульса
     pulse = LfmPulseModel(duration=3e-6, bandwidth=120e6)
 
@@ -58,10 +60,8 @@ if __name__ == "__main__":
     # строго боковой обзор, угол между вертикалью и осью антенны 60 градусов
     attitude = SimpleAttitudeModel(
         view_angle_deg=60.0,
-        squint_angle_deg=-4.0,
+        squint_angle_deg=6.0,
         motion_model=motion)
-
-    folder = os.path.join(script_folder, "results", f"{attitude.squint_angle_deg:0.1f}".replace(".", "_"))
 
     # модель диаграммы направленности антенны:
     # sinc, ширина по азимуту 8 градусов, по углу места 40 градусов,
@@ -127,14 +127,8 @@ if __name__ == "__main__":
     # (обрабатываем всю полосу и не учитываем центральную частоту Доплера)
     proc_params = ProcessingParameters(
         effective_velocity=50.0,
-        azimuth_filter_bandwidth=params.prf,
-        doppler_centroid=0)
-    # параметры обработки
-    # (обрабатываем только "полезную" полосу и учитываем центральную частоту Доплера)
-    # proc_params = ProcessingParameters(
-    #     effective_velocity=50.0,
-    #     azimuth_filter_bandwidth=azimuth_bw,
-    #     doppler_centroid=-200)
+        azimuth_filter_bandwidth=azimuth_bw,
+        doppler_centroid=200)
     # запускаем алгоритм RDA
     rli, debug_data = rda(
         hologram=hologram,
@@ -159,13 +153,17 @@ if __name__ == "__main__":
             prf=params.prf,
             samp_rate=params.samp_rate,
             speed_of_light=params.speed_of_light))
+    # визуализация голограммы
+    draw_hologram(hologram=hologram, save_folder=save_folder)
+    # визуализация центральной строки голограммы
+    draw_hologram_lines(lines=[num_lines // 2], hologram=hologram, save_folder=save_folder)
     # визуализация голограммы на различных этапах обработки
     # (выбрали столбцы с 400 по 415, чтобы посмотреть сигнал от цели в увеличенном масштабе)
-    draw_debug_data(debug_data=debug_data, col_1=400, col_2=435, save_folder=folder, params=params)
+    draw_debug_data(debug_data=debug_data, col_1=400, col_2=435, save_folder=save_folder, params=params)
     # визуализация РЛИ
-    draw_rli(rli=rli, v_min=0, v_max=0.1)
+    draw_rli(rli=rli, v_min=0, v_max=0.05, save_folder=save_folder)
     # отображение результатов анализа для каждого отклика
     for resp in resp_analysis:
-        draw_response_analysis(res=resp, theor=theor_params, save_folder=folder)
+        draw_response_analysis(res=resp, theor=theor_params, save_folder=save_folder)
 
     plt.show()
