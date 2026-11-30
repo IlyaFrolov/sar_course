@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "sar_course"
-version = "0.0.1"
+version = "1.0.0"
 authors = [
   { name="Фролов Илья Сергеевич", email="frolov.ilia@phystech.edu" },
 ]

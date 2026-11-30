@@ -16,7 +16,7 @@
 
 .. code-block:: bash
 
-   pip install sar_course==0.0.2
+   pip install sar_course==1.0.0
 
 Установка (режим разработки)
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
