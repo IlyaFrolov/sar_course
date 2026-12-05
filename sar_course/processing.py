@@ -326,17 +326,14 @@ def sinc_interpolation(
     dX = indexes - X
     # для каждого узла выбираем ядро с наиболее близким смещением
     kernel_i = np.round(dX / kernels_step).astype(int)
-    # для каждого узла суммируем вклад от ближайших слева и справа отсчетов
-    for i in range(indexes.size):
-        # отсчеты ядра
-        kernel = sinc_kernels[kernel_i[i], :]
-        # целая компонента узла - номер ближайшего отсчета в исходном сигнале
-        x = X[i]
-        # если узел расположен близко к краю сигнала, то не интерполируем, оставляя нулевое значение
-        if x <= kernel_semi_length or (x + kernel_semi_length) >= signal_size:
-            continue
-        # суммируем вклад от ближайших слева и справа отсчетов
-        result[i] = np.sum(signal[x - kernel_semi_length:x + kernel_semi_length + 1] * kernel[::-1])
+    # если узел расположен близко к краю сигнала, то не интерполируем, оставляя нулевое значение
+    valid = (X > kernel_semi_length) & (X + kernel_semi_length < signal_size)
+    # номера отсчетов исходного сигнала, ближайших к каждому узлу слева и справа:
+    # строка k матрицы содержит x - kernel_semi_length, ..., x + kernel_semi_length для k-го узла
+    neighbours = X[valid][:, np.newaxis] + np.arange(-kernel_semi_length, kernel_semi_length + 1)
+    # суммируем вклад от ближайших слева и справа отсчетов сразу для всех узлов
+    # (векторная запись цикла по узлам: результат тот же, но без цикла Python)
+    result[valid] = np.sum(signal[neighbours] * sinc_kernels[kernel_i[valid], ::-1], axis=1)
 
     return result
 
